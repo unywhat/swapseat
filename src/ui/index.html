@@ -23,7 +23,9 @@
         <label for="their-code">Their code</label>
         <input id="their-code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40">
         <button>Connect</button>
+        <button type="button" id="swap" class="quiet">TrueSwap</button>
       </form>
+      <p class="faint">TrueSwap swaps computers completely: you use theirs while they use yours.</p>
     </section>
     <p id="message" role="status"></p>
     <p id="online" class="faint">Going online…</p>
@@ -35,14 +37,16 @@
   </main>
 
   <main id="ask" class="view" hidden>
-    <h2><span id="ask-name"></span> wants to see this computer</h2>
-    <p>Only allow this if you know who it is. With control, they can do anything you can do here.</p>
+    <h2><span id="ask-name"></span> <span id="ask-what"></span></h2>
+    <p id="ask-text"></p>
     <div id="ask-screen-row">
       <label for="ask-screen">Screen</label>
       <select id="ask-screen"></select>
       <p id="ask-screen-hint" class="faint" hidden>Pick this same screen in the window that opens next.</p>
     </div>
+    <p id="ask-problem" role="alert"></p>
     <div class="row">
+      <button id="allow-swap">Swap computers</button>
       <button id="allow-control">See and control</button>
       <button id="allow-view" class="quiet">Only see</button>
       <button id="deny" class="danger">No</button>
@@ -62,6 +66,7 @@
       <button id="full" class="quiet">Fullscreen (F11)</button>
       <button id="leave" class="danger">Leave</button>
     </header>
+    <p id="swap-hint" hidden>Press <strong>Ctrl+Alt+Shift+Esc</strong> to swap back</p>
     <video id="video" autoplay muted playsinline></video>
   </main>
 

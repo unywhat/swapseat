@@ -20,10 +20,23 @@ sudo pacman -U swapseat-*.pkg.tar.zst
 2. You type it under **Go on a friend's computer** and press **Connect**.
 3. Your friend picks **See and control** or **Only see**.
 
-To swap, leave and do it the other way round.
-
-- **F11** switches fullscreen. In fullscreen, keys like the Windows key can go to the other computer too.
+- **F11** switches fullscreen.
+- **Visiting from Windows:** while the SwapSeat window is active, the Windows key, Alt+Tab and the like go to the other computer. Click another window, or press **Ctrl+Alt+Shift+Esc**, to get them back. Windows never gives up Ctrl+Alt+Del and Win+L.
+- **Visiting from Arch:** your desktop keeps its own shortcuts, such as Super, except in TrueSwap.
 - The person being visited can switch control off at any time, or press **Stop sharing**.
+
+## TrueSwap
+
+Swaps the two computers completely: your screen, keyboard and mouse become your friend's computer, and theirs become yours, at the same time. Type their code and press **TrueSwap**; they press **Swap computers**.
+
+**Ctrl+Alt+Shift+Esc** on either side swaps back. Closing the connection does too.
+
+It works on Windows 10 (2004) or newer and on Arch with Hyprland, in any combination.
+
+- **Hyprland:** your workspaces move to a virtual monitor named `SWAPSEAT` for your friend, and come back afterwards. When asked which screen to share, pick `SWAPSEAT`. Only the workspaces of the monitor SwapSeat is on are swapped.
+- **Hyprland:** SwapSeat has to read the keyboard and mouse directly. If it says it may not, run `sudo usermod -aG input $USER` and log out and in. This lets every program you run read your keyboard, so undo it with `sudo gpasswd -d $USER input` if you stop using TrueSwap.
+- **Windows:** you also see your own mouse pointer move as your friend uses it.
+- A keyboard or mouse plugged in during a swap keeps working on the computer it is plugged into (Hyprland).
 
 ## What works where
 
@@ -61,4 +74,4 @@ npm run native
 npm start
 ```
 
-`npm run dist` makes the packages. `npm test` runs the unit tests. `npm run e2e` runs two copies against each other; it moves the real mouse, so use a virtual machine.
+`npm run dist` makes the packages. `npm test` runs the unit tests. `npm run e2e` runs two copies against each other; it moves the real mouse, so use a virtual machine. So do `npm run e2e:swap` and `test/grab.py`.

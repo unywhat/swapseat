@@ -6,17 +6,54 @@
 //!   k CODE 0|1 key up/down, as a Linux evdev key code
 //!   r          release everything that is held
 //!
+//! With `--grab all` it does the reverse: it takes this computer's own keyboard and
+//! mouse away from the system and prints what is done with them in the same form,
+//! except that movement is `d DX DY` in pixels. `--grab keys` takes only the keyboard.
+//! Ctrl+Alt+Shift+Esc gives everything back and prints "escape".
+//!
 //! Prints "ready" once it can act. Releases everything when stdin closes.
 
 use std::collections::BTreeSet;
 use std::io::BufRead;
 
 #[cfg(target_os = "linux")]
+#[path = "evdev.rs"]
+mod grab;
+#[cfg(target_os = "linux")]
 #[path = "wayland.rs"]
 mod platform;
 #[cfg(windows)]
+#[path = "hooks.rs"]
+mod grab;
+#[cfg(windows)]
 #[path = "windows.rs"]
 mod platform;
+
+/// Notices Ctrl+Alt+Shift+Esc in a stream of Linux key codes.
+#[derive(Default)]
+pub struct Escape {
+    held: BTreeSet<u32>,
+}
+
+impl Escape {
+    pub fn key(&mut self, code: u32, down: bool) -> bool {
+        if !down {
+            self.held.remove(&code);
+            return false;
+        }
+        self.held.insert(code);
+        let any = |a, b| self.held.contains(&a) || self.held.contains(&b);
+        code == 1 && any(29, 97) && any(56, 100) && any(42, 54)
+    }
+}
+
+/// Ends the program when the app closes our input or goes away.
+pub fn exit_with_app() {
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(0);
+    });
+}
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -71,6 +108,12 @@ fn run() -> Result<()> {
     if args.first().map(String::as_str) == Some("--list") {
         return platform::list();
     }
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["--can-grab"] => return grab::check(),
+        ["--grab", "all"] => return grab::run(true),
+        ["--grab", "keys"] => return grab::run(false),
+        _ => {}
+    }
     #[cfg(target_os = "linux")]
     if let [flag, output] = args.as_slice() {
         if flag == "--poke" {
@@ -118,6 +161,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_needs_all_four_keys() {
+        let mut e = Escape::default();
+        assert!(!e.key(1, true));
+        e.key(1, false);
+        assert!(![29, 56, 54].map(|k| e.key(k, true)).contains(&true));
+        assert!(e.key(1, true));
+        e.key(29, false);
+        assert!(!e.key(1, true));
+    }
 
     #[test]
     fn parses_and_rejects() {

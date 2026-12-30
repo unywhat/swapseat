@@ -9,8 +9,8 @@ section + section { border-top: 1px solid var(--line); margin-top: 16px; padding
 h2 { font-size: 22px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 p { margin: 0; color: var(--dim); }
 .faint { font-size: 14px; }
-#message:empty, #control-error:empty { display: none; }
-#message, #control-error { color: var(--go); }
+#message:empty, #control-error:empty, #ask-problem:empty { display: none; }
+#message, #control-error, #ask-problem { color: var(--go); }
 #code { font: 600 clamp(20px, 6vw, 30px)/1.2 ui-monospace, Consolas, monospace; letter-spacing: .02em; user-select: all; white-space: nowrap; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 form { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -31,4 +31,6 @@ button:hover { filter: brightness(1.12); }
 #viewing-text { flex: 1; color: var(--dim); min-width: 0; }
 #viewing header button { padding: 5px 12px; font-size: 14px; }
 #video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
-body.full #viewing header { display: none; }
+body.full #viewing header, body.swap #viewing header { display: none; }
+body.swap { cursor: none; }
+#swap-hint { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 1; padding: 10px 18px; border-radius: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--line); }

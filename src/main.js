@@ -4,7 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { newCode, parseCode } = require('./code');
 const { Meet } = require('./meet');
-const { Input, listOutputs, poke } = require('./input');
+const input = require('./input');
+const swap = require('./swap');
 
 const LINUX = process.platform === 'linux';
 const RING_SECONDS = 60;
@@ -20,7 +21,7 @@ let meet;
 let myCode;
 let myRoom;
 // The one session this app can be in:
-// { role: 'host'|'viewer', phase: 'asking'|'ringing'|'starting'|'live', me, them, room, ... }
+// { role: 'host'|'viewer', phase: 'asking'|'ringing'|'starting'|'live', swap, me, them, room, ... }
 let current = null;
 
 const newId = () => crypto.randomBytes(16).toString('hex');
@@ -60,22 +61,23 @@ async function startAsking(msg) {
   const me = newId();
   const room = myRoom;
   const s = current = {
-    role: 'host', phase: 'asking', me, them: msg.from, name: cleanName(msg.name), control: false,
+    role: 'host', phase: 'asking', me, them: msg.from, name: cleanName(msg.name), swap: msg.swap === true, control: false,
     send: (m) => room.send({ ...m, from: me, to: msg.from }),
   };
   s.send({ t: 'ringing' });
   s.timer = setTimeout(() => endSession('You did not answer in time.'), RING_SECONDS * 1000);
   s.screens = await getScreens();
+  const problem = s.swap ? await swapProblem() : null;
   if (current !== s) return;
-  ui('ask', { name: s.name, screens: s.screens.map(({ id, label }) => ({ id, label })), linux: LINUX });
+  ui('ask', { name: s.name, screens: s.screens.map(({ id, label }) => ({ id, label })), linux: LINUX, swap: s.swap, problem });
   win.show();
   win.flashFrame(true);
-  new Notification({ title: 'SwapSeat', body: `${s.name} wants to see this computer` }).show();
+  new Notification({ title: 'SwapSeat', body: `${s.name} wants to ${s.swap ? 'swap computers' : 'see this computer'}` }).show();
 }
 
 async function getScreens() {
   if (LINUX) {
-    return (await listOutputs()).map((o) => ({
+    return (await input.listOutputs()).map((o) => ({
       id: o.name, label: `${o.name} (${o.width}×${o.height})`, args: ['--output', o.name],
     }));
   }
@@ -91,12 +93,12 @@ async function getScreens() {
 
 function setControl(on) {
   const s = current;
-  if (s?.role !== 'host') return;
+  if (s?.role !== 'host' || s.swap) return;
   s.input?.stop();
   s.input = null;
   s.control = Boolean(on) && Boolean(s.screen);
   if (s.control) {
-    s.input = new Input(s.screen.args, (text) => {
+    s.input = new input.Input(s.screen.args, (text) => {
       if (current !== s) return;
       s.input = null;
       s.control = false;
@@ -108,15 +110,19 @@ function setControl(on) {
 
 // ---- visiting ------------------------------------------------------------
 
-function visit(text) {
+async function visit(text, wantSwap) {
   const code = parseCode(text);
   if (!code) return 'That code is not complete. It has 16 letters and numbers.';
   if (code === parseCode(myCode)) return 'That is your own code. Type the one your friend sees.';
   if (current) return 'You are already in a session.';
   if (!meet.online) return 'Not online yet. Check your internet connection.';
 
+  const problem = wantSwap ? await swapProblem() : null;
+  if (problem) return problem;
+  if (current) return 'You are already in a session.';
+
   const me = newId();
-  const s = current = { role: 'viewer', phase: 'ringing', me, them: null };
+  const s = current = { role: 'viewer', phase: 'ringing', swap: Boolean(wantSwap), me, them: null };
   const room = s.room = meet.join(code, (msg) => {
     if (current !== s || msg.to !== me) return;
     if (msg.t === 'busy') return endSession('They are in another session right now.', false);
@@ -130,14 +136,16 @@ function visit(text) {
     }
     if (msg.from !== s.them) return;
     if (msg.t === 'offer' && s.phase === 'ringing') {
+      if (s.swap && msg.swap !== true) return endSession('They need a newer SwapSeat for TrueSwap.');
       s.phase = 'starting';
-      s.timer = replaceTimer(s, 45, 'Could not connect the two computers directly.');
-      ui('offer', msg.sdp);
+      s.timer = replaceTimer(s, connectSeconds(s), NO_ROUTE);
+      if (s.swap) prepareSwap(s).then((ok) => { if (ok) ui('offer', { sdp: msg.sdp, swap: true }); });
+      else ui('offer', { sdp: msg.sdp, swap: false });
     }
     if (msg.t === 'bye') endSession(cleanReason(msg.why), false);
   });
   s.send = (m) => room.send({ ...m, from: me, to: s.them });
-  const hello = () => room.send({ t: 'hello', from: me, name: myName() });
+  const hello = () => room.send({ t: 'hello', from: me, name: myName(), swap: s.swap });
   hello();
   s.repeat = setInterval(hello, 3000);
   s.timer = setTimeout(() => endSession('Nobody answered. Check the code, and that SwapSeat is open on their computer.'), 20000);
@@ -151,6 +159,86 @@ const cleanReason = (why) => (Object.hasOwn(REASONS, why) ? REASONS[why] : 'The 
 function replaceTimer(s, seconds, text) {
   clearTimeout(s.timer);
   return setTimeout(() => { if (current === s) endSession(text); }, seconds * 1000);
+}
+
+const NO_ROUTE = 'Could not connect the two computers directly.';
+const connectSeconds = (s) => (s.swap ? 120 : 45); // both people may still be choosing a screen
+
+// ---- this computer's own keyboard and mouse ------------------------------
+
+/** Windows: while you use a friend's computer, keys like Win and Alt+Tab go there. */
+function updateKeyGrab() {
+  const s = current;
+  if (LINUX || !s || s.role !== 'viewer' || s.swap) return;
+  const want = Boolean(s.using) && s.phase === 'live' && win.isFocused();
+  if (want === Boolean(s.grab)) return;
+  if (!want) {
+    s.grab.stop();
+    s.grab = null;
+    ui('grabbed', ['r']);
+    return;
+  }
+  s.grab = new input.Grab('keys', {
+    onInput: (msg) => {
+      if (current !== s) return;
+      if (msg[0] === 'k' && msg[1] === 87) { // F11 stays here
+        if (msg[2] === 1) win.setFullScreen(!win.isFullScreen());
+      } else ui('grabbed', msg);
+    },
+    onEscape: () => {
+      if (current !== s) return;
+      win.setFullScreen(false);
+      win.minimize(); // losing focus ends the grab
+      updateKeyGrab();
+    },
+    onError: () => { s.grab = null; }, // the window still gets most keys by itself
+  });
+}
+
+// ---- TrueSwap ------------------------------------------------------------
+
+const swapProblem = async () => await swap.problem() || input.grabProblem();
+let placing = Promise.resolve(); // window moves happen one after another
+
+async function prepareSwap(s) {
+  s.place = swap.create(win);
+  try {
+    placing = placing.then(async () => { s.screen = await s.place.prepare(); });
+    await placing;
+    return current === s;
+  } catch (e) {
+    placing = Promise.resolve();
+    if (current === s) endSession(e.message, true, 'failed');
+    return false;
+  }
+}
+
+async function startSwap(s) {
+  const fail = (text) => { if (current === s) endSession(text, true, 'failed'); };
+  try {
+    placing = placing.then(() => (current === s ? s.place.enter() : null));
+    await placing;
+  } catch (e) {
+    placing = Promise.resolve();
+    return fail(e.message);
+  }
+  if (current !== s) return;
+  s.input = new input.Input(s.screen.args, fail);
+  s.control = true;
+  if (LINUX) input.poke(s.screen.id);
+  s.grab = new input.Grab('all', {
+    onInput: (msg) => { if (current === s) ui('grabbed', msg); },
+    onEscape: () => { if (current === s) endSession('You swapped back.'); },
+    onError: fail,
+  });
+}
+
+/** Gives this computer back at once; safe to call twice. */
+function release(s) {
+  s.input?.stop();
+  s.grab?.stop();
+  s.input = s.grab = null;
+  s.control = false;
 }
 
 // Windows: while someone visits, stay visible as a small window in the corner.
@@ -184,11 +272,12 @@ function endSession(text, tell = true, why = 'stopped') {
   current = null;
   clearTimeout(s.timer);
   clearInterval(s.repeat);
-  s.input?.stop();
+  release(s);
+  if (s.place) placing = placing.then(() => s.place.leave()).catch(() => {});
   if (tell) s.send({ t: 'bye', why });
   if (s.room) setTimeout(() => s.room.leave(), 1000); // let the goodbye go out first
   if (win && !win.isDestroyed()) {
-    win.setFullScreen(false);
+    if (!s.place) win.setFullScreen(false);
     comeBack();
     win.flashFrame(false);
   }
@@ -211,26 +300,24 @@ handle('end', () => endSession(''));
 handle('dropped', () => {
   const s = current;
   if (!s) return;
-  s.input?.stop();
-  s.input = null;
-  s.control = false;
+  release(s);
   s.timer = replaceTimer(s, 2, 'The connection was lost.');
 });
 handle('deny', () => endSession('', true, 'no'));
 handle('failed', (text) => endSession(String(text), true, 'failed'));
-handle('allow', ({ screenId, control }) => {
+handle('allow', async ({ screenId, control }) => {
   const s = current;
   if (s?.role !== 'host' || s.phase !== 'asking') return false;
   s.phase = 'starting';
   s.wantControl = Boolean(control);
   s.screen = s.screens.find((x) => x.id === screenId) || s.screens[0];
   clearTimeout(s.timer); // choosing a screen may take a while
-  return true;
+  return s.swap ? prepareSwap(s) : true;
 });
 handle('offer', (sdp) => {
   if (current?.role !== 'host' || current.phase !== 'starting') return;
-  current.timer = replaceTimer(current, 45, 'Could not connect the two computers directly.');
-  current.send({ t: 'offer', sdp });
+  current.timer = replaceTimer(current, connectSeconds(current), NO_ROUTE);
+  current.send({ t: 'offer', sdp, swap: current.swap });
 });
 handle('answer', (sdp) => { if (current?.role === 'viewer') current.send({ t: 'answer', sdp }); });
 handle('live', () => {
@@ -238,13 +325,15 @@ handle('live', () => {
   if (!s || s.phase !== 'starting') return;
   clearTimeout(s.timer);
   s.phase = 'live';
+  if (s.swap) return void startSwap(s);
   if (s.role === 'host') {
     tuckAway();
-    if (LINUX && s.screen) poke(s.screen.id);
+    if (LINUX && s.screen) input.poke(s.screen.id);
     setControl(s.wantControl);
   }
 });
 handle('control', setControl);
+handle('using', (yes) => { if (current?.role === 'viewer') { current.using = Boolean(yes); updateKeyGrab(); } });
 handle('fullscreen', (on) => win.setFullScreen(on ?? !win.isFullScreen()));
 
 ipcMain.on('input', (event, msg) => {
@@ -254,11 +343,16 @@ ipcMain.on('input', (event, msg) => {
 async function pickSource(request, callback) {
   const s = current;
   let source;
-  if (s?.role === 'host' && s.phase === 'starting') {
-    // On Linux this opens the desktop's own "share screen" window.
-    const sources = await desktopCapturer
-      .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
-    source = LINUX ? sources[0] : sources.find((x) => x.display_id === s.screen?.id);
+  if (s?.phase === 'starting' && (s.role === 'host' || s.swap)) {
+    if (LINUX) {
+      // The desktop's own "share screen" window opens when capture starts. Listing the
+      // screens first would open it too, and people would have to choose twice.
+      source = { id: 'screen:0:0', name: 'Screen' };
+    } else {
+      const sources = await desktopCapturer
+        .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
+      source = sources.find((x) => x.display_id === s.screen?.id);
+    }
     if (current !== s) source = null;
   }
   try { callback(source ? { video: source } : {}); } catch { /* reported to the page as an error */ }
@@ -278,9 +372,11 @@ app.whenReady().then(() => {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('focus', updateKeyGrab).on('blur', updateKeyGrab);
   win.on('enter-full-screen', () => ui('fullscreen', true));
   win.on('leave-full-screen', () => ui('fullscreen', false));
 
+  swap.cleanUp().catch(() => {});
   meet = new Meet((online) => ui('online', online));
   openMyRoom();
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
@@ -291,5 +387,5 @@ app.on('window-all-closed', () => {
   if (quitting) return;
   quitting = true;
   endSession('');
-  setTimeout(() => { meet?.close(); app.quit(); }, 400);
+  placing.then(() => setTimeout(() => { meet?.close(); app.quit(); }, 400));
 });

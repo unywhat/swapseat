@@ -23,13 +23,21 @@ jobs:
           node-version: 24
           cache: npm
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libarchive-tools
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libinput-dev libudev-dev libarchive-tools
       - run: npm ci
       - run: npx install-electron
       - run: npm test
       - run: cargo test --release --locked --manifest-path native/Cargo.toml
       - run: npm run dist
+      - if: runner.os == 'Linux'
+        name: Take over a pretend keyboard and mouse
+        run: sudo modprobe uinput; sudo python3 test/grab.py native/target/release/swapseat-input
       - if: runner.os == 'Windows'
+        name: TrueSwap and key capture
+        run: npm run e2e:swap
+        env:
+          SWAPSEAT_EXE: ${{ github.workspace }}\dist\win-unpacked\SwapSeat.exe
+      - if: runner.os == 'Windows' && !cancelled()
         name: Two packaged copies against each other
         run: npm run e2e
         env:

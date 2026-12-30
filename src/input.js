@@ -67,4 +67,48 @@ class Input {
   }
 }
 
-module.exports = { Input, listOutputs, poke, toLine };
+/** Whether this computer's own keyboard and mouse can be taken over; null or the reason. */
+function grabProblem() {
+  return new Promise((resolve) => {
+    execFile(helper, ['--can-grab'], { timeout: 5000 }, (err, _out, text) => {
+      resolve(err ? text.trim() || err.message : null);
+    });
+  });
+}
+
+/**
+ * Takes this computer's own keyboard, and with 'all' its mouse too, away from the
+ * system and reports what is done with them. Ctrl+Alt+Shift+Esc gives them back.
+ */
+class Grab {
+  constructor(mode, { onInput, onEscape, onError }) {
+    this.error = '';
+    this.proc = spawn(helper, ['--grab', mode], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    this.proc.stdin.on('error', () => {});
+    let rest = '';
+    this.proc.stdout.on('data', (d) => {
+      const lines = (rest + d).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (this.stopped) return;
+        const [kind, a, b] = line.trim().split(' ');
+        if (kind === 'escape') { this.stop(); onEscape(); } else if (kind !== 'ready') onInput([kind, Number(a), Number(b)]);
+      }
+    });
+    this.proc.stderr.on('data', (d) => { this.error = d.toString().trim(); });
+    const fail = (text) => {
+      if (this.stopped) return;
+      this.stopped = true;
+      onError(text || 'The keyboard and mouse could not be taken over');
+    };
+    this.proc.on('error', (e) => fail(e.message));
+    this.proc.on('exit', () => fail(this.error));
+  }
+
+  stop() {
+    this.stopped = true;
+    this.proc.stdin.end();
+  }
+}
+
+module.exports = { Input, Grab, grabProblem, listOutputs, poke, toLine };

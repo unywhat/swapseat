@@ -1,7 +1,7 @@
 {
   "name": "swapseat",
   "productName": "SwapSeat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "See and use a friend's computer, or let them use yours. Arch Linux and Windows.",
   "homepage": "https://github.com/unywhat/swapseat",
   "author": "unywhat <305817291+unywhat@users.noreply.github.com>",
@@ -12,6 +12,7 @@
     "start": "electron .",
     "test": "node --test test/unit.test.js",
     "e2e": "node test/e2e.js",
+    "e2e:swap": "node test/swap.e2e.js",
     "dist": "npm run native && electron-builder --publish never"
   },
   "build": {
@@ -60,6 +61,7 @@
         "nss",
         "alsa-lib",
         "libxkbcommon",
+        "libinput",
         "libnotify",
         "xdg-desktop-portal",
         "pipewire"

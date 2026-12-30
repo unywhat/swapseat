@@ -33,6 +33,13 @@ pub fn open(args: &[String]) -> Result<Windows> {
     }
 }
 
+/// The tests cannot touch a real keyboard, so they mark input that stands in for one.
+pub const TEST_MARK: usize = 0x5377_6170;
+
+fn marker() -> usize {
+    if std::env::var_os("SWAPSEAT_TEST_HANDS").is_some() { TEST_MARK } else { 0 }
+}
+
 fn send(input: INPUT) -> Result<()> {
     // Windows drops input aimed at administrator windows; that must not end the session.
     if unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) } != 1 {
@@ -44,7 +51,7 @@ fn send(input: INPUT) -> Result<()> {
 fn mouse(dx: i32, dy: i32, data: i32, flags: MOUSE_EVENT_FLAGS) -> Result<()> {
     send(INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: marker() } },
     })
 }
 
@@ -139,7 +146,17 @@ impl Backend for Windows {
         }
         send(INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: marker() } },
         })
     }
+}
+
+/// Scan code to Linux key code, the reverse of `scancode`.
+pub fn evdev(scan: u32, extended: bool) -> Option<u32> {
+    match (scan, extended) {
+        (0x45, _) => return extended.then_some(69), // NumLock; without the flag it is Pause
+        (0x36, _) => return Some(54),               // ShiftRight comes with a stray flag
+        _ => {}
+    }
+    (1..=247).find(|&c| scancode(c) == Some((scan as u16, extended)))
 }

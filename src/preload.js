@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CALLS = ['init', 'new-code', 'copy-code', 'visit', 'end', 'dropped', 'deny', 'allow', 'failed', 'offer', 'answer', 'live', 'control', 'fullscreen'];
-const EVENTS = ['code', 'online', 'ask', 'visiting', 'offer', 'answer', 'control', 'ended', 'fullscreen'];
+const CALLS = ['init', 'new-code', 'copy-code', 'visit', 'end', 'dropped', 'deny', 'allow', 'failed', 'offer', 'answer', 'live', 'control', 'using', 'fullscreen'];
+const EVENTS = ['code', 'online', 'ask', 'visiting', 'offer', 'answer', 'control', 'grabbed', 'ended', 'fullscreen'];
 
 contextBridge.exposeInMainWorld('swapseat', {
   call: (name, ...args) => {
