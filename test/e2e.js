@@ -36,6 +36,12 @@ async function until(what, fn, seconds = 30) {
 
 const visible = (page, id) => until(`#${id} to show`, () => page.locator(`#${id}`).isVisible());
 
+// The full-screen target covers the app windows, and covered windows may not draw.
+// So buttons are pressed in the page, and photos are only taken when possible.
+const press = (page, selector) => page.evaluate((q) => document.querySelector(q).click(), selector);
+const photo = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`), timeout: 3000 })
+  .catch(() => console.log(`   (no photo of ${name})`));
+
 /** The colour at the middle of the received video. */
 const middle = (page) => page.evaluate(() => {
   const v = document.getElementById('video');
@@ -58,27 +64,27 @@ async function main() {
 
   for (const p of [host, viewer]) await until('online', async () => /^Online/.test(await p.textContent('#online')));
   const code = await host.textContent('#code');
-  await host.screenshot({ path: path.join(out, 'home.png') });
+  await photo(host, 'home');
   const knock = async () => {
     await viewer.fill('#their-code', code.toLowerCase());
-    await viewer.click('#visit button');
+    await press(viewer, '#visit button');
     await visible(host, 'ask');
   };
 
   console.log('1. wrong and own codes are refused');
   await viewer.fill('#their-code', 'nope');
-  await viewer.click('#visit button');
+  await press(viewer, '#visit button');
   await until('a message', async () => /not complete/.test(await viewer.textContent('#message')));
 
   console.log('2. saying no');
   await knock();
-  await host.screenshot({ path: path.join(out, 'ask.png') });
-  await host.click('#deny');
+  await photo(host, 'ask');
+  await press(host, '#deny');
   await until('refusal', async () => (await viewer.textContent('#message')) === 'They said no.');
 
   console.log('3. only see');
   await knock();
-  await host.click('#allow-view');
+  await press(host, '#allow-view');
   await visible(viewer, 'viewing');
   await visible(host, 'hosting');
   const rgb = await until('the shared picture', async () => {
@@ -99,7 +105,7 @@ async function main() {
   assert.deepStrictEqual(await log(), [], 'input must be ignored in view-only mode');
 
   console.log('4. control');
-  await host.evaluate(() => document.getElementById('control').click());
+  await press(host, '#control');
   await until('control', async () => /can use/.test(await viewer.textContent('#viewing-text')));
   await sleep(500);
   for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.75], [0.9, 0.2]]) {
@@ -120,14 +126,14 @@ async function main() {
   const typed = (await log()).filter((e) => e[0] === 'keydown').map((e) => e[2]);
   console.log('   typed', typed);
   assert.deepStrictEqual(typed, ['Shift', 'H', 'i', 'ArrowLeft']);
-  await viewer.screenshot({ path: path.join(out, 'viewing.png') });
-  await host.screenshot({ path: path.join(out, 'hosting.png') });
+  await photo(viewer, 'viewing');
+  await photo(host, 'hosting');
 
   console.log('5. leaving with a key held lets go of it');
   await clear();
   await viewer.keyboard.down('KeyB');
   await until('key down', async () => (await log()).some((e) => e[0] === 'keydown'));
-  await viewer.evaluate(() => document.getElementById('leave').click());
+  await press(viewer, '#leave');
   await until('key up', async () => (await log()).some((e) => e[0] === 'keyup' && e[1] === 'KeyB'));
   await viewer.keyboard.up('KeyB');
   await visible(host, 'home');
@@ -135,17 +141,17 @@ async function main() {
 
   console.log('6. control from the start, then the host stops');
   await knock();
-  await host.click('#allow-control');
+  await press(host, '#allow-control');
   await visible(viewer, 'viewing');
   await until('control', async () => /can use/.test(await viewer.textContent('#viewing-text')));
-  await host.evaluate(() => document.getElementById('stop').click());
+  await press(host, '#stop');
   await until('stop', async () => (await viewer.textContent('#message')) === 'They stopped sharing.');
 
   console.log('7. a renewed code replaces the old one');
-  await host.evaluate(() => document.getElementById('renew').click());
+  await press(host, '#renew');
   await until('new code', async () => (await host.textContent('#code')) !== code);
   await viewer.fill('#their-code', code);
-  await viewer.click('#visit button');
+  await press(viewer, '#visit button');
   await until('no answer', async () => /Nobody answered/.test(await viewer.textContent('#message')), 30);
   assert.ok(await host.locator('#home').isVisible());
   console.log('all passed');
