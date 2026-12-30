@@ -87,10 +87,14 @@ async function main() {
   await press(host, '#allow-view');
   await visible(viewer, 'viewing');
   await visible(host, 'hosting');
-  const rgb = await until('the shared picture', async () => {
-    const c = await middle(viewer);
-    return c && near(c, [20, 120, 60], 25) && c;
-  });
+  await photo(host, 'hosting');
+  // On Windows the app keeps itself on top; put the target back over it.
+  await apps[2].evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].moveTop());
+  let rgb;
+  await until('the shared picture', async () => {
+    const c = rgb = await middle(viewer);
+    return c && near(c, [20, 120, 60], 25);
+  }).catch(async (e) => { await photo(viewer, 'viewing'); throw new Error(`${e.message}, middle pixel ${rgb}`); });
   console.log('   picture arrives, middle pixel', rgb);
   await clear();
   const at = async (fx, fy) => {
@@ -127,7 +131,6 @@ async function main() {
   console.log('   typed', typed);
   assert.deepStrictEqual(typed, ['Shift', 'H', 'i', 'ArrowLeft']);
   await photo(viewer, 'viewing');
-  await photo(host, 'hosting');
 
   console.log('5. leaving with a key held lets go of it');
   await clear();

@@ -153,6 +153,29 @@ function replaceTimer(s, seconds, text) {
   return setTimeout(() => { if (current === s) endSession(text); }, seconds * 1000);
 }
 
+// Windows: while someone visits, stay visible as a small window in the corner.
+let normalBounds = null;
+
+function tuckAway() {
+  if (LINUX) return; // the desktop decides where windows go
+  if (win.isMinimized()) win.restore();
+  if (win.isMaximized()) win.unmaximize();
+  normalBounds = win.getBounds();
+  const area = screen.getDisplayMatching(normalBounds).workArea;
+  const [width, height] = [440, 290];
+  win.setMinimumSize(width, height);
+  win.setBounds({ x: area.x + area.width - width - 16, y: area.y + 16, width, height });
+  win.setAlwaysOnTop(true);
+}
+
+function comeBack() {
+  if (!normalBounds) return;
+  win.setAlwaysOnTop(false);
+  win.setBounds(normalBounds);
+  win.setMinimumSize(420, 420);
+  normalBounds = null;
+}
+
 // ---- both ----------------------------------------------------------------
 
 function endSession(text, tell = true, why = 'stopped') {
@@ -166,7 +189,7 @@ function endSession(text, tell = true, why = 'stopped') {
   if (s.room) setTimeout(() => s.room.leave(), 1000); // let the goodbye go out first
   if (win && !win.isDestroyed()) {
     win.setFullScreen(false);
-    win.setAlwaysOnTop(false);
+    comeBack();
     win.flashFrame(false);
   }
   ui('ended', text || '');
@@ -216,7 +239,7 @@ handle('live', () => {
   clearTimeout(s.timer);
   s.phase = 'live';
   if (s.role === 'host') {
-    win.setAlwaysOnTop(true);
+    tuckAway();
     if (LINUX && s.screen) poke(s.screen.id);
     setControl(s.wantControl);
   }
