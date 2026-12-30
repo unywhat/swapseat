@@ -42,12 +42,12 @@ const press = (page, selector) => page.evaluate((q) => document.querySelector(q)
 const photo = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`), timeout: 3000 })
   .catch(() => console.log(`   (no photo of ${name})`));
 
-/** The colour at the middle of the received video. */
-const middle = (page) => page.evaluate(() => {
+/** One pixel of the received video, away from the middle where the pointer rests. */
+const pixel = (page) => page.evaluate(() => {
   const v = document.getElementById('video');
   if (!v.videoWidth) return null;
   const c = new OffscreenCanvas(1, 1).getContext('2d');
-  c.drawImage(v, v.videoWidth / 2, v.videoHeight / 2, 1, 1, 0, 0, 1, 1);
+  c.drawImage(v, v.videoWidth * 0.4, v.videoHeight * 0.6, 1, 1, 0, 0, 1, 1);
   return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
 });
 const near = (a, b, d) => a.every((n, i) => Math.abs(n - b[i]) <= d);
@@ -92,10 +92,10 @@ async function main() {
   await apps[2].evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].moveTop());
   let rgb;
   await until('the shared picture', async () => {
-    const c = rgb = await middle(viewer);
+    const c = rgb = await pixel(viewer);
     return c && near(c, [20, 120, 60], 25);
-  }).catch(async (e) => { await photo(viewer, 'viewing'); throw new Error(`${e.message}, middle pixel ${rgb}`); });
-  console.log('   picture arrives, middle pixel', rgb);
+  }).catch(async (e) => { await photo(viewer, 'viewing'); throw new Error(`${e.message}, pixel ${rgb}`); });
+  console.log('   picture arrives, pixel', rgb);
   await clear();
   const at = async (fx, fy) => {
     const box = await viewer.locator('#video').boundingBox();
