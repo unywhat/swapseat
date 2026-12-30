@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob: mediastream:">
+  <title>SwapSeat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="home" class="view">
+    <section>
+      <h2>Let a friend in</h2>
+      <p>Send them this code. You still get asked before they see anything.</p>
+      <output id="code">…</output>
+      <div class="row">
+        <button id="copy">Copy code</button>
+        <button id="renew" class="quiet">New code</button>
+      </div>
+    </section>
+    <section>
+      <h2>Go on a friend's computer</h2>
+      <form id="visit">
+        <label for="their-code">Their code</label>
+        <input id="their-code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40">
+        <button>Connect</button>
+      </form>
+    </section>
+    <p id="message" role="status"></p>
+    <p id="online" class="faint">Going online…</p>
+  </main>
+
+  <main id="waiting" class="view" hidden>
+    <h2 id="waiting-text" role="status"></h2>
+    <button id="cancel" class="quiet">Cancel</button>
+  </main>
+
+  <main id="ask" class="view" hidden>
+    <h2><span id="ask-name"></span> wants to see this computer</h2>
+    <p>Only allow this if you know who it is. With control, they can do anything you can do here.</p>
+    <div id="ask-screen-row">
+      <label for="ask-screen">Screen</label>
+      <select id="ask-screen"></select>
+      <p id="ask-screen-hint" class="faint" hidden>Pick this same screen in the window that opens next.</p>
+    </div>
+    <div class="row">
+      <button id="allow-control">See and control</button>
+      <button id="allow-view" class="quiet">Only see</button>
+      <button id="deny" class="danger">No</button>
+    </div>
+  </main>
+
+  <main id="hosting" class="view" hidden>
+    <h2 id="hosting-text" role="status"></h2>
+    <label class="check"><input type="checkbox" id="control"> Let them use the mouse and keyboard</label>
+    <p id="control-error" role="alert"></p>
+    <button id="stop" class="danger">Stop sharing</button>
+  </main>
+
+  <main id="viewing" hidden>
+    <header>
+      <span id="viewing-text" role="status"></span>
+      <button id="full" class="quiet">Fullscreen (F11)</button>
+      <button id="leave" class="danger">Leave</button>
+    </header>
+    <video id="video" autoplay muted playsinline></video>
+  </main>
+
+  <script src="keys.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

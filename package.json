@@ -1,0 +1,78 @@
+{
+  "name": "swapseat",
+  "productName": "SwapSeat",
+  "version": "0.1.0",
+  "description": "See and use a friend's computer, or let them use yours. Arch Linux and Windows.",
+  "homepage": "https://github.com/unywhat/swapseat",
+  "author": "unywhat <305817291+unywhat@users.noreply.github.com>",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "native": "cargo build --release --locked --manifest-path native/Cargo.toml",
+    "start": "electron .",
+    "test": "node --test test/unit.test.js",
+    "e2e": "node test/e2e.js",
+    "dist": "npm run native && electron-builder --publish never"
+  },
+  "build": {
+    "appId": "io.github.unywhat.swapseat",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "extraResources": [
+        {
+          "from": "native/target/release/swapseat-input.exe",
+          "to": "swapseat-input.exe"
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "SwapSeat-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "SwapSeat-Portable-${version}.exe"
+    },
+    "linux": {
+      "target": [
+        "pacman"
+      ],
+      "category": "Network",
+      "executableName": "swapseat",
+      "extraResources": [
+        {
+          "from": "native/target/release/swapseat-input",
+          "to": "swapseat-input"
+        }
+      ],
+      "syncDesktopName": true
+    },
+    "pacman": {
+      "artifactName": "swapseat-${version}-x86_64.pkg.tar.zst",
+      "compression": "zstd",
+      "depends": [
+        "gtk3",
+        "nss",
+        "alsa-lib",
+        "libxkbcommon",
+        "libnotify",
+        "xdg-desktop-portal",
+        "pipewire"
+      ]
+    }
+  },
+  "dependencies": {
+    "mqtt": "^5.18.1"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "desktopName": "swapseat.desktop"
+}

@@ -1,0 +1,158 @@
+// Runs two copies of the app against each other through the real meeting servers,
+// using only what a person would click. It moves the real mouse and types, so run
+// it in a virtual machine or a nested desktop, not on a desktop you are using.
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron } = require('playwright-core');
+
+const root = path.join(__dirname, '..');
+const out = path.join(__dirname, 'out');
+const args = process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=wayland'] : [];
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const apps = [];
+
+async function launch(entry, packaged) {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'swapseat-'));
+  const options = packaged
+    ? { executablePath: packaged, args: [...args, `--user-data-dir=${data}`] }
+    : { args: [...args, `--user-data-dir=${data}`, path.join(root, entry)] };
+  const app = await _electron.launch(options);
+  apps.push(app);
+  app.process().stderr.on('data', (d) => fs.appendFileSync(path.join(out, 'log.txt'), d));
+  return app.firstWindow();
+}
+
+async function until(what, fn, seconds = 30) {
+  const end = Date.now() + seconds * 1000;
+  let last;
+  while (Date.now() < end) {
+    try { last = await fn(); if (last) return last; } catch (e) { last = e; }
+    await sleep(150);
+  }
+  throw new Error(`timed out: ${what} (last: ${last})`);
+}
+
+const visible = (page, id) => until(`#${id} to show`, () => page.locator(`#${id}`).isVisible());
+
+/** The colour at the middle of the received video. */
+const middle = (page) => page.evaluate(() => {
+  const v = document.getElementById('video');
+  if (!v.videoWidth) return null;
+  const c = new OffscreenCanvas(1, 1).getContext('2d');
+  c.drawImage(v, v.videoWidth / 2, v.videoHeight / 2, 1, 1, 0, 0, 1, 1);
+  return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+});
+const near = (a, b, d) => a.every((n, i) => Math.abs(n - b[i]) <= d);
+
+async function main() {
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const exe = process.env.SWAPSEAT_EXE;
+  const host = await launch('.', exe);
+  const viewer = await launch('.', exe);
+  const target = await launch('test/target.js');
+  const log = () => target.evaluate(() => window.log);
+  const clear = () => target.evaluate(() => { window.log.length = 0; });
+
+  for (const p of [host, viewer]) await until('online', async () => /^Online/.test(await p.textContent('#online')));
+  const code = await host.textContent('#code');
+  await host.screenshot({ path: path.join(out, 'home.png') });
+  const knock = async () => {
+    await viewer.fill('#their-code', code.toLowerCase());
+    await viewer.click('#visit button');
+    await visible(host, 'ask');
+  };
+
+  console.log('1. wrong and own codes are refused');
+  await viewer.fill('#their-code', 'nope');
+  await viewer.click('#visit button');
+  await until('a message', async () => /not complete/.test(await viewer.textContent('#message')));
+
+  console.log('2. saying no');
+  await knock();
+  await host.screenshot({ path: path.join(out, 'ask.png') });
+  await host.click('#deny');
+  await until('refusal', async () => (await viewer.textContent('#message')) === 'They said no.');
+
+  console.log('3. only see');
+  await knock();
+  await host.click('#allow-view');
+  await visible(viewer, 'viewing');
+  await visible(host, 'hosting');
+  const rgb = await until('the shared picture', async () => {
+    const c = await middle(viewer);
+    return c && near(c, [20, 120, 60], 25) && c;
+  });
+  console.log('   picture arrives, middle pixel', rgb);
+  await clear();
+  const at = async (fx, fy) => {
+    const box = await viewer.locator('#video').boundingBox();
+    const [w, h] = await viewer.evaluate(() => { const v = document.getElementById('video'); return [v.videoWidth, v.videoHeight]; });
+    const s = Math.min(box.width / w, box.height / h);
+    return [box.x + box.width / 2 + (fx - 0.5) * w * s, box.y + box.height / 2 + (fy - 0.5) * h * s];
+  };
+  await viewer.mouse.click(...await at(0.5, 0.5));
+  await viewer.keyboard.press('a');
+  await sleep(1000);
+  assert.deepStrictEqual(await log(), [], 'input must be ignored in view-only mode');
+
+  console.log('4. control');
+  await host.evaluate(() => document.getElementById('control').click());
+  await until('control', async () => /can use/.test(await viewer.textContent('#viewing-text')));
+  await sleep(500);
+  for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.75], [0.9, 0.2]]) {
+    await clear();
+    await viewer.mouse.click(...await at(fx, fy));
+    const hit = await until('a click', async () => (await log()).find((e) => e[0] === 'mousedown'));
+    console.log('   clicked', [fx, fy], 'landed', hit.slice(2, 4).map((n) => +n.toFixed(3)));
+    assert.ok(near([fx, fy], hit.slice(2), 0.01), `landed at ${hit}`);
+  }
+  await clear();
+  await viewer.mouse.wheel(0, 100);
+  await until('scrolling down', async () => (await log()).some((e) => e[0] === 'wheel' && e[1] === 1));
+  await clear();
+  await viewer.keyboard.press('Shift+KeyH');
+  await viewer.keyboard.press('KeyI');
+  await viewer.keyboard.press('ArrowLeft');
+  await until('keys', async () => (await log()).some((e) => e[0] === 'keyup' && e[1] === 'ArrowLeft'));
+  const typed = (await log()).filter((e) => e[0] === 'keydown').map((e) => e[2]);
+  console.log('   typed', typed);
+  assert.deepStrictEqual(typed, ['Shift', 'H', 'i', 'ArrowLeft']);
+  await viewer.screenshot({ path: path.join(out, 'viewing.png') });
+  await host.screenshot({ path: path.join(out, 'hosting.png') });
+
+  console.log('5. leaving with a key held lets go of it');
+  await clear();
+  await viewer.keyboard.down('KeyB');
+  await until('key down', async () => (await log()).some((e) => e[0] === 'keydown'));
+  await viewer.evaluate(() => document.getElementById('leave').click());
+  await until('key up', async () => (await log()).some((e) => e[0] === 'keyup' && e[1] === 'KeyB'));
+  await viewer.keyboard.up('KeyB');
+  await visible(host, 'home');
+  await visible(viewer, 'home');
+
+  console.log('6. control from the start, then the host stops');
+  await knock();
+  await host.click('#allow-control');
+  await visible(viewer, 'viewing');
+  await until('control', async () => /can use/.test(await viewer.textContent('#viewing-text')));
+  await host.evaluate(() => document.getElementById('stop').click());
+  await until('stop', async () => (await viewer.textContent('#message')) === 'They stopped sharing.');
+
+  console.log('7. a renewed code replaces the old one');
+  await host.evaluate(() => document.getElementById('renew').click());
+  await until('new code', async () => (await host.textContent('#code')) !== code);
+  await viewer.fill('#their-code', code);
+  await viewer.click('#visit button');
+  await until('no answer', async () => /Nobody answered/.test(await viewer.textContent('#message')), 30);
+  assert.ok(await host.locator('#home').isVisible());
+  console.log('all passed');
+}
+
+main().catch((e) => { console.error(e); process.exitCode = 1; })
+  .finally(async () => {
+    await Promise.all(apps.map((a) => Promise.race([a.close().catch(() => {}), sleep(5000)])));
+    process.exit();
+  });
